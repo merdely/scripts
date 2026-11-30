@@ -3,47 +3,60 @@
 progname=${0##*/}
 progname=${progname%.sh}
 usage() {
-  echo "usage: $progname [-h] [-m] -c CRITICAL -w WARNING DIRECTORY [PATTERN]"
-  echo "       -h             : this help text"
-  echo "       -m             : -c and -w compare as 'more than' instead of 'less than'"
-  echo "       -c CRITICAL    : Critical if less than CRITICAL"
-  echo "       -w WARNING     : Warning if less than WARNING"
-  echo "       DIRECTORY      : directory to count files"
-  echo "       PATTERN        : pattern to search for (optional)"
-  exit $1
+  echo "usage: $progname [-h] [-m] -c CRITICAL -w WARNING {-f FILE | DIR [PATTERN]}"
+  echo "       -h          : this help text"
+  echo "       -m          : -c and -w compare as 'more than' instead of 'less than'"
+  echo "       -c CRITICAL : Critical if less than CRITICAL (not needed with -f FILE)"
+  echo "       -w WARNING  : Warning if less than WARNING (not needed with -f FILE)"
+  echo "       -f          : "
+  echo "       FILE        : file to look for"
+  echo "       DIR         : directory to count files"
+  echo "       PATTERN     : pattern to search for (optional)"
+  echo "Note: Either '-f FILE' or 'DIR [PATTERN]' are required"
+  exit "${1:-0}"
 }
 
-unset critical warning directory pattern
-comparison=less
-while getopts ":hc:w:m" opt; do
+unset critical warning needle pattern
+comparison="less"
+file_mode=false
+while getopts ":hc:w:mf:" opt; do
   case $opt in
     m)
-      comparison=more
+      comparison="more"
       ;;
     c)
-      printf "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for CRITICAL must be an integer"; exit 1; }
+      printf '%s' "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for CRITICAL must be an integer"; exit 1; }
       critical=$OPTARG
       ;;
-    C)
-      printf "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for CRITICAL must be an integer"; exit 1; }
-      critical=$OPTARG
-      ;;
+    # C)
+    #   printf "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for CRITICAL must be an integer"; exit 1; }
+    #   critical=$OPTARG
+    #   ;;
     w)
-      printf "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for WARNING must be an integer"; exit 1; }
+      printf '%s' "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for WARNING must be an integer"; exit 1; }
       warning=$OPTARG
       ;;
-    W)
-      printf "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for WARNING must be an integer"; exit 1; }
-      warning=$OPTARG
-      ;;
+    # W)
+    #   printf "$OPTARG" | grep -Eq "^[0-9]+$" || { echo "Error: Value for WARNING must be an integer"; exit 1; }
+    #   warning=$OPTARG
+    #   ;;
+    f) file_mode=true ; needle="$OPTARG" ;;
     *) usage
       ;;
   esac
 done
 shift $((OPTIND -1))
 
-directory=$1
-pattern=$2
+if ! $file_mode; then
+  needle=$1
+  pattern=$2
+elif [ "$comparison" = "less" ]; then
+  critical=1
+  warning=1
+elif [ "$comparison" = "more" ]; then
+  critical=0
+  warning=0
+fi
 
 if [ -z "$critical" ]; then
   echo "UNKNOWN - -c or -C must be specified on the commandline"
@@ -52,20 +65,20 @@ fi
 
 [ -z "$warning" ] && warning=$critical
 
-if [ -z "$directory" ]; then
+if [ -z "$needle" ]; then
   echo "UNKNOWN - directory missing from commandline"
   usage 3
 fi
 
 dofind() {
-  local path="$1"
-  local pattern="$2"
+  path="$1"
+  pattern="$2"
   command -v fd > /dev/null 2>&1
-  local fd_found="$?"
+  fd_found="$?"
   command -v fdfind > /dev/null 2>&1
-  local fdfind_found="$?"
-  if [ $fd_found = 0 -o $fdfind_found = 0 ]; then
-    local cmd=fd
+  fdfind_found="$?"
+  if [ $fd_found = 0 ] || [ $fdfind_found = 0 ]; then
+    cmd=fd
     [ $fdfind_found = 0 ] && cmd=fdfind
     [ -z "$pattern" ] && pattern='*'
     $cmd -HIg -t file "$pattern" "$path"
@@ -78,18 +91,23 @@ dofind() {
   fi
 }
 
-filecount=$(dofind "$directory" "$pattern" | wc -l)
+filecount=0
+if $file_mode; then
+  [ -e "$needle" ] && filecount=1
+else
+  filecount=$(dofind "$needle" "$pattern" | wc -l)
+fi
 
-if [ $comparison = less ] && [ $filecount -lt $critical ]; then
+if [ "$comparison" = less ] && [ "$filecount" -lt "$critical" ]; then
   echo "CRITICAL - $filecount files found; expected at least $critical files"
   exit 2
-elif [ $comparison = more ] && [ $filecount -gt $critical ]; then
+elif [ "$comparison" = more ] && [ "$filecount" -gt "$critical" ]; then
   echo "CRITICAL - $filecount files found; expected at most $critical files"
   exit 2
-elif [ $comparison = less ] && [ $filecount -lt $warning ]; then
+elif [ "$comparison" = less ] && [ "$filecount" -lt "$warning" ]; then
   echo "WARNING - $filecount files found; expected at least $warning files"
   exit 1
-elif [ $comparison = more ] && [ $filecount -gt $warning ]; then
+elif [ "$comparison" = more ] && [ "$filecount" -gt "$warning" ]; then
   echo "WARNING - $filecount files found; expected at most $warning files"
   exit 1
 else
