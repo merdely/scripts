@@ -161,8 +161,8 @@ fi
 ## Examples without using the function
 
 ## Without sections (-vQ=1 [don't strip quotes]; -vL=1 [don't strip leading spaces]; -vT=1 [don't strip trailing spaces])
-# mapfile -t test_key1 < <(awk -vk="test_key1" '$0~"^\\s*"k"\\s*[:=]"{sub(/^[^:=]+[:=]\\s*/,"");sub(/\s+$/,"");if(L=="")sub(/^"/,"");if(T=="")sub(/"$/,"");if(Q==""){sub(/^"/,"");sub(/"$/,"")};print}' config_test.ini)
+# mapfile -t test_key1 < <(awk -vk="test_key1" '$0~"^[[:space:]]*"k"[[:space:]]*[:=]"{sub(/^[^:=]+[:=][[:space:]]*/,"");sub(/[[:space:]]+$/,"");if(L=="")sub(/^"/,"");if(T=="")sub(/"$/,"");if(Q==""){sub(/^"/,"");sub(/"$/,"")};print}' config_test.ini)
 
 ## With sections (-vQ=1 [don't strip quotes]; -vL=1 [don't strip leading spaces]; -vT=1 [don't strip trailing spaces])
-# mapfile -t test_key1 < <(awk -vs="test_section" -vk="test_key1" 'BEGIN{p=0}$0~/^\\s*\[/{p=0}$0~"^\\s*\\["s"\\]"{p=1}p==1&&$0~"^\\s*"k"\\s*[:=]"{sub(/^[^:=]+[:=]/,"");if(L=="")sub(/^\s+/,"");if(T=="")sub(/\s+$/,"");if(Q==""){gsub(/^"/,"");gsub(/"$/,"")};print}' config_test.ini)
+# mapfile -t test_key1 < <(awk -vs="test_section" -vk="test_key1" 'BEGIN{p=0}$0~/^[[:space:]]*\[/{p=0}$0~"^[[:space:]]*\\["s"\\]"{p=1}p==1&&$0~"^[[:space:]]*"k"[[:space:]]*[:=]"{sub(/^[^:=]+[:=]/,"");if(L=="")sub(/^[[:space:]]+/,"");if(T=="")sub(/[[:space:]]+$/,"");if(Q==""){gsub(/^"/,"");gsub(/"$/,"")};print}' config_test.ini)
 
