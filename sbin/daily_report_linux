@@ -115,7 +115,9 @@ if [[ -z "$1" || "$1" == "git" ]]; then
       ! $printed && [[ "$1" != "git" ]] && { echo "Git Status:" && printed=true ; }
       echo " - $dir"
       if [[ "$(id -un)" != "$gituser" ]]; then
-        sudo -u "$gituser" git -C "$dir" status --short | sed 's/^/    /'
+        GIT=$(command -v git 2>/dev/null)
+        # shellcheck disable=2086
+        su - -s $GIT "$gituser" -- -C "$dir" status --short | sed 's/^/    /'
       else
         git -C "$dir" status --short | sed 's/^/    /'
       fi

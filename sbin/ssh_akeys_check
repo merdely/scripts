@@ -62,13 +62,23 @@ keys[venus,/var/root/.ssh/authorized_keys.local]=$(
   echo 'restrict,command="/opt/scripts/bin/rsync_ssh_client" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJDsxNoLaDkuLIPH5293oREzILMYp0Q0ZBGxTzsCRHCu backup@earth' | sum
 )
 
+keys[cordelia,/root/.ssh/authorized_keys]=$(
+  echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOgO13IYDIa4H0ebwea5xFnEQpPutuKfpKkD7pz8Dhmo mike@erdelynet.com" | sum
+)
+
+if [ "$(id -u)" -eq 0 ]; then
+  SUDO=
+else
+  SUDO=sudo
+fi
+
 for hdir in $(getent passwd | awk -F: '{print $6}') $add_dirs; do
   for ak in $hdir/.ssh/authorized_keys $hdir/.ssh/authorized_keys2 $hdir/.ssh/authorized_keys.local; do
     [ "${checked[$ak]}" = true ] && continue
     keysum=$default_key
     [ -n "${def_keys[$ak]}" ] && keysum=${def_keys[$ak]}
     [ -n "${keys[$hostname,$ak]}" ] && keysum=${keys[$hostname,$ak]}
-    if sudo test -f $ak; then
+    if $SUDO test -f $ak; then
       dgst=$(openssl dgst -sha256 $ak | awk '{print $2}')
       if [ -n "$keysum" ] && [ "$dgst" = "$keysum" ]; then
         echo "$ak: OK"
