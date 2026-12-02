@@ -1,17 +1,14 @@
 #!/bin/sh
 
-usage() {
-  echo "usage: ${0##*/} [-h] MOUNTPOINT"
-  echo "       -h          : this help text"
-  echo "       MOUNTPOINT  : filesystem to check if mounted"
-  echo "After checking if MOUNTPOINT is mounted, a small file will be written"
-  echo "and read to check that it is properly mounted"
-  exit "${1:-0}"
-}
-
 for arg in "$@"; do
-  [ "$arg" = "-h" ] && usage
-  [ "$arg" = "--help" ] && usage
+  if [ "$arg" = "-h" ] || [ "$arg" = "--help" ]; then
+    echo "usage: ${0##*/} [-h] MOUNTPOINT"
+    echo "       -h          : this help text"
+    echo "       MOUNTPOINT  : filesystem to check if mounted"
+    echo "After checking if MOUNTPOINT is mounted, a small file will be written"
+    echo "and read to check that it is properly mounted"
+    exit
+  fi
 done
 
 MOUNTPOINT=$1
