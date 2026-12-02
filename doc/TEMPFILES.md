@@ -4,7 +4,7 @@
 
 ```bash
 TEMPDIR=$(mktemp -d)
-trap 'rm -Rf -- "$TEMPDIR"'
+trap 'rm -Rf -- "$TEMPDIR"' EXIT
 trap 'exit 1' INT TERM
 
 maketemp() {

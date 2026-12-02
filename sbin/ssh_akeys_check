@@ -66,6 +66,12 @@ keys[cordelia,/root/.ssh/authorized_keys]=$(
   echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOgO13IYDIa4H0ebwea5xFnEQpPutuKfpKkD7pz8Dhmo mike@erdelynet.com" | sum
 )
 
+# Proxmox Servers (each authorized_keys has public key from every proxmox cluster member)
+keys[atlas,/root/.ssh/authorized_keys]=26efdfc2a1c80293b84135f5203a9b126788c1a2144b215bef7c7713e18f9a17
+keys[ariel,/root/.ssh/authorized_keys]=26efdfc2a1c80293b84135f5203a9b126788c1a2144b215bef7c7713e18f9a17
+keys[elara,/root/.ssh/authorized_keys]=26efdfc2a1c80293b84135f5203a9b126788c1a2144b215bef7c7713e18f9a17
+keys[neso,/root/.ssh/authorized_keys]=26efdfc2a1c80293b84135f5203a9b126788c1a2144b215bef7c7713e18f9a17
+
 if [ "$(id -u)" -eq 0 ]; then
   SUDO=
 else
