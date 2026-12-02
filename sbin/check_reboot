@@ -190,7 +190,7 @@ if command -v systemctl &>/dev/null; then
     done < <(
       {
         if [[ -n "$user" ]]; then
-          systemctl --user --machine "$user"@ list-units --type=service --state=running --no-legend --plain
+          systemctl --user --machine "$user"@ list-units --type=service --state=running --no-legend --plain 2>/dev/null
         else
           systemctl list-units --type=service --state=running --no-legend --plain
         fi
