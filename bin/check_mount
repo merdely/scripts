@@ -1,0 +1,76 @@
+#!/bin/sh
+
+usage() {
+  echo "usage: ${0##*/} [-h] MOUNTPOINT"
+  echo "       -h          : this help text"
+  echo "       MOUNTPOINT  : filesystem to check if mounted"
+  echo "After checking if MOUNTPOINT is mounted, a small file will be written"
+  echo "and read to check that it is properly mounted"
+  exit "${1:-0}"
+}
+
+for arg in "$@"; do
+  [ "$arg" = "-h" ] && usage
+  [ "$arg" = "--help" ] && usage
+done
+
+MOUNTPOINT=$1
+MOUNTED=false
+
+# Verify filesystem is mounted
+if command -v findmnt > /dev/null 2>&1; then
+  findmnt "$MOUNTPOINT" > /dev/null 2>&1 && MOUNTED=true
+else
+  mount | awk -v mountpoint="$MOUNTPOINT" '
+    BEGIN {
+      exitcode = 1
+    }
+    $3 == mountpoint {
+      exitcode = 0
+    }
+    END {
+      exit exitcode
+    }' > /dev/null 2>&1 && MOUNTED=true
+fi
+
+if ! $MOUNTED; then
+  echo "CRITICAL - $MOUNTPOINT is not mounted"
+  exit 2
+fi
+
+# shellcheck disable=2329
+cleanup() {
+  exit_code=$?
+  rm -Rf -- "$TMPFILE"
+  exit "$exit_code"
+}
+trap "cleanup" EXIT
+trap "exit 1" INT TERM
+
+# Verify can write to filesystem
+DATESTAMP=$(date +%s)
+if ! TMPFILE=$(mktemp "$MOUNTPOINT"/."${0##*/}".XXXXXXXXXXXXXXXXXXXXX 2>/dev/null); then
+  echo "CRITICAL - Could not create temp file on $MOUNTPOINT"
+  exit 2
+fi
+echo "$DATESTAMP" > "$TMPFILE"
+if [ ! -e "$TMPFILE" ]; then
+  echo "CRITICAL - Could not write to temp file on $MOUNTPOINT"
+  exit 2
+fi
+
+# Verify can read from filesystem
+if ! READ_RESULT=$(cat "$TMPFILE"); then
+  echo "CRITICAL - Error reading temp file on $MOUNTPOINT"
+  exit 2
+fi
+
+if [ "$READ_RESULT" != "$DATESTAMP" ]; then
+  echo "WARNING - Inconsistent read of temp file on $MOUNTPOINT"
+  exit 1
+fi
+
+# No failures, OK
+echo "OK - $MOUNTPOINT is mounted"
+exit 0
+
