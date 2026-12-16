@@ -248,7 +248,7 @@ fi
 print_log "domain=$safe_domain"
 print_log "inifile=$inifile"
 print_log "docker_list=$docker_list"
-docker_compose_yaml=${docker_compose_yaml:=/srv/containers/$hostname/docker-compose.yaml}
+docker_compose_yaml=${docker_compose_yaml:=/srv/docker/compose.yaml}
 if [ -n "$docker_list" ] && docker compose --help > /dev/null 2>&1 && [ -r $docker_compose_yaml ]; then
   if [[ ,$docker_list, = *,postgres,* ]]; then
     if [ -n "$postgresdir" ] && [ -n "$postgresuser" ]; then
