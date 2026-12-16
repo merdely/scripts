@@ -2,6 +2,11 @@
 
 # To use this script, add to root's crontab:
 # 30 5 1,15 * * /usr/local/bin/certbot renew -q --reuse-key --deploy-hook '/srv/scripts/sbin/certbot-deploy-hook.sh'
+#
+# To run manually, use:
+# sudo CERT_PATH=/path/to/acme/DOMAIN /srv/scripts/sbin/certbot-deploy-hook.sh
+# or
+# sudo RENEWED_LINEAGE=/path/to/letsencrypt/live/DOMAINNAME /srv/scripts/sbin/certbot-deploy-hook.sh
 
 # Needed for wildcard certs
 set -o noglob
