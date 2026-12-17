@@ -398,6 +398,24 @@ strip_modifiers() { # utility_function
   echo "$check"
 }
 
+# Print the first NAME+SUFFIX that is a defined check or list (uses main's all_checks
+# and list_sections). An empty SUFFIX ('') tries NAME itself.
+resolve_check() { # utility_function
+  log -d -d -d -d "Running: ${FUNCNAME[0]} $*"
+  (( $# < 2 )) && { log -e "usage: ${FUNCNAME[0]} name suffix [suffix ...]" ; return 1 ; }
+  local name=$1 suffix="" candidate=""
+  shift
+  for suffix in "$@"; do
+    candidate=$name$suffix
+    if [[ " ${all_checks[*]:-} ${list_sections[*]:-} " == *" $candidate "* ]]; then
+      log -d -d "Resolved '$name' to '$candidate'"
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Run a specific function as $sudo_user
 sudo_exec() { # utility_function
   local arg args=()
@@ -1697,6 +1715,8 @@ usage() {
   echo
   # Check related options
   usage_fold -s "$ss" -- "-L LIST       : use LIST for each SOFTWARE argument as if LIST:SOFTWARE give as arguments"
+  usage_fold -s "$ss" -- "-l            : check the latest version of each SOFTWARE (${bu}-l foo${ubu} checks ${bu}foo_latest${ubu})"
+  usage_fold -s "$ss" -- "-b            : check both installed and latest versions of each SOFTWARE (${bu}-b foo${ubu} checks ${bu}foo foo_latest${ubu})"
   usage_fold -s "$ss" -- "-D            : print versions for docker containers that started in last (-S) SECONDS seconds"
   usage_fold -s "$ss" -- "-V MINVER   x : when getting a version, use the minor version MINVER (e.g ${bu}1.2${ubu} to find ${bu}1.2.4${ubu})"
   usage_fold -s "$ss" -- "-f SOFTWARE + : force updating latest SOFTWARE (default: update if cache expired)"
@@ -1725,6 +1745,7 @@ usage() {
   usage_fold -f 1 --  "- By default, when using an output file, $PROGNAME detects if it is a json file (-j|-J overrides)"
   usage_fold -f 1 --  "- SOFTWARE options: all docker ink applist (${bu}$PROGNAME -p functions${ubu} applist)"
   usage_fold -f 1 --  "- SOFTWARE can be LIST:SOFTWARE: update LIST output with SOFTWARE (default: output full LIST)"
+  usage_fold -f 1 --  "- If no SOFTWARE check exists, the first of SOFTWARE_docker, SOFTWARE_latest, SOFTWARE_docker_latest is used (-l/-b: SOFTWARE_latest, then SOFTWARE_docker_latest)"
   usage_fold -f 1 --  "- If SOFTWARE matches key in [$PROGNAME] in RCFILE, the given list will be checked (i.e. custom software list)"
   usage_fold -f 1 --  "- ${bu}all${ubu} is a special list that prepends checks with ${bu}HOST_NAME${ubu} (mqtt) and adds $PROGNAME to checks (_latest checks can be listed in ${bu}all${ubu} too)"
   usage_fold -f 1 --  "- ${bu}docker${ubu} is a special list that is all checks for docker containers that have checks defined"
@@ -1762,7 +1783,7 @@ main() {
 
   # App Lists
   local all_checks=() app_checks=() docker_checks=() latest_checks=() non_auto_latest_checks=()
-  local function_list=() check_list=() utility_list=() tmpstring=""
+  local function_list=() check_list=() utility_list=() tmpstring="" list_sections=()
   mapfile -t app_checks < <(awk '
     /^[^#].+[(]) {[[:space:]]+#[[:space:]]*app_check_function/ {
       gsub(/\(\)/,"",$1)
@@ -1830,8 +1851,9 @@ main() {
   local sudo_user_set=false
   local update=false
   local sudo_user="" exec_user="" PRINTER="" minver="" print_opt="" update_list=""
+  local check_mode=normal
   local opt="" OPTARG="" OPTIND=1
-  while getopts ":hdvqc:e:u:p:1w:r:P:R:S:X:x:L:DV:f:Fo:OtjCmiTMH:INn" opt; do
+  while getopts ":hdvqc:e:u:p:1w:r:P:R:S:X:x:L:lbDV:f:Fo:OtjCmiTMH:INn" opt; do
     case $opt in
       # Base options
       :) case $OPTARG in
@@ -1876,6 +1898,10 @@ main() {
 
       # Check related options
       L) update_list=$OPTARG ; update=true ;;
+      l) [[ $check_mode == both ]] && log -e "Options -l and -b cannot be used together" && usage 1
+         check_mode=latest ;;
+      b) [[ $check_mode == latest ]] && log -e "Options -l and -b cannot be used together" && usage 1
+         check_mode=both ;;
       D) docker_filter=true ;;
       V) if [[ $OPTARG =~ ^[0-9]+\.?[0-9]+$ ]]; then
            minver=$OPTARG
@@ -1983,6 +2009,7 @@ main() {
              done
              ;;
            list)
+             [[ " ${list_sections[*]:-} " != *" $section "* ]] && list_sections+=("$section")
              item=$(strip_modifiers "$cur_val")
              # Any listed check ending in _latest is a latest check
              if [[ "$item" == *_latest && " ${latest_checks[*]:-} " != *" $item "* ]]; then
@@ -2212,6 +2239,62 @@ main() {
   # If -L was given and no software was listed, add 'docker' to software list
   [[ -n "${update_list:-}" ]] && (( $# == 0 )) && set -- "$update_list" && update_list=""
   (( $# == 0 )) && usage
+
+  # Resolve SOFTWARE arguments to defined checks:
+  #   normal: NAME, NAME_docker, NAME_latest, NAME_docker_latest (first one found)
+  #   -l    : NAME_latest, NAME_docker_latest
+  #   -b    : first of NAME, NAME_docker plus first of NAME_latest, NAME_docker_latest
+  # Lists, 'docker', and anything that is not found are passed through unchanged.
+  # Inline checks (with !!) get _latest appended to their check type for -l/-b.
+  local resolved_args=() arg="" arg_prefix="" arg_name="" arg_base="" found="" found_latest=""
+  for arg in "$@"; do
+    arg_name=${arg#*::}
+    arg_prefix=${arg%"$arg_name"}
+    if [[ "$arg_name" == *!!* ]]; then
+      arg_base=${arg_name%_latest}
+      case $check_mode in
+        latest) resolved_args+=("$arg_prefix${arg_base}_latest") ;;
+        both)   resolved_args+=("$arg_prefix$arg_base" "$arg_prefix${arg_base}_latest") ;;
+        *)      resolved_args+=("$arg") ;;
+      esac
+      continue
+    fi
+    if [[ "$arg_name" == docker || " ${list_sections[*]:-} " == *" $arg_name "* ]]; then
+      resolved_args+=("$arg")
+      continue
+    fi
+    arg_base=${arg_name%_latest}
+    found="" found_latest=""
+    case $check_mode in
+      latest)
+        if found_latest=$(resolve_check "$arg_base" _latest _docker_latest); then
+          resolved_args+=("$arg_prefix$found_latest")
+        else
+          log -w "No latest check found for $arg_name"
+        fi
+        ;;
+      both)
+        found=$(resolve_check "$arg_base" '' _docker)
+        found_latest=$(resolve_check "$arg_base" _latest _docker_latest)
+        [[ -n "$found" ]] && resolved_args+=("$arg_prefix$found")
+        [[ -n "$found_latest" ]] && resolved_args+=("$arg_prefix$found_latest")
+        if [[ -z "$found" && -z "$found_latest" ]]; then
+          resolved_args+=("$arg")
+        elif [[ -z "$found_latest" ]]; then
+          log -w "No latest check found for $arg_name"
+        fi
+        ;;
+      *)
+        if found=$(resolve_check "$arg_name" '' _docker _latest _docker_latest); then
+          resolved_args+=("$arg_prefix$found")
+        else
+          resolved_args+=("$arg")
+        fi
+        ;;
+    esac
+  done
+  (( ${#resolved_args[@]} == 0 )) && { log -e "No checks to run" ; exit 1 ; }
+  set -- "${resolved_args[@]}"
 
   # Set up software list from command line arguments, substitute _ for -
   local software=()
