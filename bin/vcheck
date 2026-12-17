@@ -1717,16 +1717,16 @@ usage() {
   usage_fold -s "$ss" -- "-H HOST_NAME  : when prepending key names, use host_name (default: ${bu}${host_name:-}_${ubu})"
   usage_fold -s "$ss" -- "-I INK_TOPIC  : use INK_TOPIC when publishing printer_ink_check to MQTT (default: ${ink_topic:-})"
   usage_fold -s "$ss" -- "-n          x : prepend mqtt key name with ${bu}${host_name:-}_${ubu} (default with ${bu}all${ubu})"
-  usage_fold -s "$ss" -- "-N          x : do not prepend mqtt key name with ${bu}${host_name:-}_${ubu} (default with ${bu}latest${ubu})"
+  usage_fold -s "$ss" -- "-N          x : do not prepend mqtt key name with ${bu}${host_name:-}_${ubu} (default for ${bu}_latest${ubu} checks)"
   echo "+ : option can be used more than once"
   echo "x : overrides config settings"
   echo
   echo "Notes:"
   usage_fold -f 1 --  "- By default, when using an output file, $PROGNAME detects if it is a json file (-j|-J overrides)"
-  usage_fold -f 1 --  "- SOFTWARE options: all docker latest ink applist (${bu}$PROGNAME -p functions${ubu} applist)"
+  usage_fold -f 1 --  "- SOFTWARE options: all docker ink applist (${bu}$PROGNAME -p functions${ubu} applist)"
   usage_fold -f 1 --  "- SOFTWARE can be LIST:SOFTWARE: update LIST output with SOFTWARE (default: output full LIST)"
   usage_fold -f 1 --  "- If SOFTWARE matches key in [$PROGNAME] in RCFILE, the given list will be checked (i.e. custom software list)"
-  usage_fold -f 1 --  "- ${bu}all${ubu} is a special list that prepends checks with ${bu}HOST_NAME${ubu} (mqtt) and adds $PROGNAME to checks"
+  usage_fold -f 1 --  "- ${bu}all${ubu} is a special list that prepends checks with ${bu}HOST_NAME${ubu} (mqtt) and adds $PROGNAME to checks (_latest checks can be listed in ${bu}all${ubu} too)"
   usage_fold -f 1 --  "- ${bu}docker${ubu} is a special list that is all checks for docker containers that have checks defined"
   exit "${1:-0}"
 } # usage()
@@ -1984,7 +1984,8 @@ main() {
              ;;
            list)
              item=$(strip_modifiers "$cur_val")
-             if [[ $section == "latest" ]]; then
+             # Any listed check ending in _latest is a latest check
+             if [[ "$item" == *_latest && " ${latest_checks[*]:-} " != *" $item "* ]]; then
                all_checks+=("$item")
                latest_checks+=("$item")
              fi
@@ -2263,7 +2264,7 @@ main() {
   local saved_docker_user=$docker_user
 
   local list="" sw="" sw_list="" listname="" rcvalue=()
-  local sw_skip_vflag=() sw_auto_flags=() sw_latest=false
+  local sw_skip_vflag=() sw_auto_flags=() sw_latest=false list_prepend_name=false
   local sw_name="" sw_check_set="" tmp_name="" sw_orig="" sw_tag="" sw_project=""
   local docker_seconds_local=0 container_list="" containers=""
   local sw_list_item="" started_at=0 started_secs=0 now=0 stamp=0 lifetime=0 delay=0
@@ -2396,12 +2397,10 @@ main() {
         [[ "${sw_list[*]:-}" == "all" ]] && log -e "'list' property not defined in [$PROGNAME:all] section of RCFILE" && exit 1
         ! $prepend_name_set && prepend_name=true
         ;;
-      latest)
-        log -d "Applying 'latest' specific settings"
-        ! $prepend_name_set && prepend_name=false
-        ;;
       *) ;;
     esac
+    # Lists can mix app and _latest checks, so each check starts from the list's prepend_name
+    list_prepend_name=$prepend_name
 
     if (( DEBUG > 1 )); then
       [[ "$output_file" != "$saved_output_file" ]] && log -d "[$list SETTINGS] output_file = '$output_file'"
@@ -2416,6 +2415,7 @@ main() {
 
     for sw in "${sw_list[@]}"; do
       [[ -z "$sw" ]] && continue
+      prepend_name=$list_prepend_name
       sw_check_set=false
       sw_auto_flags=()
       sw_skip_vflag=(-V)
@@ -2503,6 +2503,8 @@ main() {
       ! $sw_check_set && tmp_name=$sw_project
       sw_name=${tmp_name%_latest}
       $docker_filter && [[ "$sw_name" != *_docker && ! "$sw_tag" =~ docker ]] && continue
+      # -D is about running containers, so skip _latest checks (e.g. *_docker_latest)
+      $docker_filter && $sw_latest && continue
 
       log -d -d "list = '$list'"
       log -d -d "listname = '$listname'"
