@@ -224,7 +224,9 @@ if command -v systemctl &>/dev/null; then
 
   (( ${#system_services[@]} > 0 )) &&
     echo "Restart system services with:" &&
-    echo "systemctl restart ${system_services[*]}" | fold -s | awk '{ lines[NR] = $0 }
+    SUDO_CMD=""
+    [[ -z "$SUDO_USER" ]] && SUDO_CMD="sudo "
+    echo "${SUDO_CMD}systemctl restart ${system_services[*]}" | fold -s | awk '{ lines[NR] = $0 }
       END {
           for (i = 1; i <= NR; i++) {
               indent = (i == 1) ? " " : "   "
