@@ -222,10 +222,10 @@ if command -v systemctl &>/dev/null; then
     echo
   fi
 
+  SUDO_CMD=""
+  [[ -n "$SUDO_USER" ]] && SUDO_CMD="sudo "
   (( ${#system_services[@]} > 0 )) &&
     echo "Restart system services with:" &&
-    SUDO_CMD=""
-    [[ -z "$SUDO_USER" ]] && SUDO_CMD="sudo "
     echo "${SUDO_CMD}systemctl restart ${system_services[*]}" | fold -s | awk '{ lines[NR] = $0 }
       END {
           for (i = 1; i <= NR; i++) {
