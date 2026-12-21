@@ -42,7 +42,7 @@ export SEMVER_REGEX
 # TODO automate this similar to how _latest was done before
 # Define list of check types
 CHECK_LIST='(alpine_repo|appimage|aur|cat|codeberg|codeberg_tags|command|curl|curlapi|docker_copy|docker_exec|docker_inspect|docker_inspect_image|docker_logs|docker_printenv|docker_tags|flatpak|flathub|forgejo|forgejo_tags|gitdescribe|gitea|gitea_tags|gittags|github|github_tags|gitlab|gitlab_tags|pacman|pacman_repo)(_latest)?'
-CHECK_MODIFIERS='(docker_user=|prejq=|postjq=|xml=|presed=|postsed=|remove=|search=|prepend=|append=|noskip_version_filter|skip_version_filter)'
+CHECK_MODIFIERS='(docker_user=|follow=|prejq=|postjq=|xml=|presed=|postsed=|remove=|search=|prepend=|append=|noskip_version_filter|skip_version_filter)'
 export CHECK_LIST CHECK_MODIFIERS
 
 # Store all temp files in a tempdir and delete the directory on exit
@@ -1115,6 +1115,62 @@ docker_tags() { # check_function
   return 1
 }
 
+# Print an identifier for the image a docker tag points to (its manifest digest)
+docker_tag_digest() { # utility_function
+  log -d -d -d "Running: ${FUNCNAME[0]} $*"
+  (( $# < 2 )) && { log -e "usage: ${FUNCNAME[0]} image tag" ; return 1 ; }
+  check_prog jq "${FUNCNAME[0]} via ${FUNCNAME[1]:-main}" || return 1
+  local image=$1 tag=$2 parts=() site="" org="" repo="" out=""
+  IFS=/ read -ra parts <<< "$image"
+  case "${#parts[@]}" in
+    1) site=docker.io ; repo=${parts[0]} ;;
+    2) if [[ "${parts[0]}" == *"."* ]]; then
+         site=${parts[0]} ; repo=${parts[1]}
+       else
+         site=docker.io ; org=${parts[0]} ; repo=${parts[1]}
+       fi ;;
+    3) site=${parts[0]} ; org=${parts[1]} ; repo=${parts[2]} ;;
+    *) log -e "Invalid image name format ($image)" && return 1 ;;
+  esac
+
+  if [[ "$site" == "docker.io" ]]; then
+    # The Docker Hub API includes digests and, unlike manifest requests, doesn't
+    # count against Docker Hub's pull rate limit
+    out=$(curl --no-progress-meter -f --max-time 15 \
+      "https://hub.docker.com/v2/repositories/${org:-library}/$repo/tags/$tag" 2> /dev/null) || return 1
+    # Older tags may only have per-platform digests; use them all as the identifier
+    out=$(jq -r '.digest // ([.images[]?.digest // empty] | sort | join(","))' <<< "$out" 2> /dev/null)
+  else
+    check_prog skopeo "${FUNCNAME[0]} via ${FUNCNAME[1]:-main}" || return 1
+    out=$(skopeo inspect --raw "docker://$site/${org:+$org/}$repo:$tag" 2> /dev/null) || return 1
+    [[ -n "$out" ]] && out="sha256:$(printf '%s' "$out" | sha256sum | cut -d' ' -f1)"
+  fi
+  [[ -z "$out" || "$out" == "null" ]] && return 1
+  echo "$out"
+}
+
+# Read candidate tags (sorted oldest to newest) on stdin and print the newest one
+# that points to the same image as FOLLOW (e.g. latest). Checks at most MAX tags.
+docker_follow_tag() { # utility_function
+  log -d -d -d "Running: ${FUNCNAME[0]} $*"
+  (( $# < 2 )) && { log -e "usage: ${FUNCNAME[0]} image follow_tag [max]" ; return 1 ; }
+  local image=$1 follow=$2 max=${3:-20} target="" digest="" candidates=() i=0 n=0
+  target=$(docker_tag_digest "$image" "$follow")
+  [[ -z "$target" ]] && { log -e "Could not get the digest for $image:$follow" ; return 1 ; }
+  log -d "Following $image:$follow ($target)"
+  mapfile -t candidates
+  for (( i = ${#candidates[@]} - 1; i >= 0; i-- )); do
+    [[ -z "${candidates[i]}" || "${candidates[i]}" == "$follow" ]] && continue
+    (( n >= max )) && break
+    n=$(( n + 1 ))
+    digest=$(docker_tag_digest "$image" "${candidates[i]}")
+    log -d -d "$image:${candidates[i]} = ${digest:-<no digest>}"
+    [[ -n "$digest" && "$digest" == "$target" ]] && { echo "${candidates[i]}" ; return 0 ; }
+  done
+  log -e "None of the newest $n matching tags for $image point to the same image as '$follow'"
+  return 1
+}
+
 # Search flathub for the newest version of a flatpak
 flathub_app() { # check_function
   log -d -d -d "Running: ${FUNCNAME[0]} $*"
@@ -1523,11 +1579,12 @@ execute_check() { # utility_function
   log -d "Running: ${FUNCNAME[0]} $*"
 
   local remove=() search=() presed=() postsed=() prepend="" append="" skipverfilter=false
-  local project="" tmp="" prejqfilter="" postjqfilter="" xmlfilter="" sedstring="" tag=""
+  local project="" tmp="" prejqfilter="" postjqfilter="" xmlfilter="" sedstring="" tag="" follow=""
   local docker_user="$docker_user"
   local opt="" OPTARG="" OPTIND=1
-  while getopts ":A:a:p:t:J:j:x:r:s:P:S:u:vV" opt; do
+  while getopts ":A:a:F:p:t:J:j:x:r:s:P:S:u:vV" opt; do
     case "$opt" in
+      F) follow=$OPTARG ;;         # Uses the last one given
       p) project=$OPTARG ;;
       t) tag=$OPTARG ;;
       a) append=$OPTARG ;;         # Uses the last one given
@@ -1561,6 +1618,7 @@ execute_check() { # utility_function
   log -d -d "postjq = '$postjqfilter'"
   log -d -d "postsed = '${postsed[*]:-}'"
   log -d -d "docker_user = '$docker_user'"
+  log -d -d "follow = '$follow'"
   log -d -d "skip = '$skipverfilter'"
 
   local ret=0
@@ -1657,6 +1715,16 @@ execute_check() { # utility_function
 
   # Sort output
   [[ -n "$out" ]] && out=$(sort -V <<< "$out")
+
+  # follow=TAG: use the newest matching tag that points to the same image as TAG
+  if [[ -n "$out" && -n "$follow" ]]; then
+    if [[ "$tag" == "docker_tags" ]]; then
+      out=$(docker_follow_tag "$project" "$follow" <<< "$out") || \
+        { log -e "Could not determine version for $check (follow=$follow)" ; return 1 ; }
+    else
+      log -w "follow=$follow only works with docker_tags checks; ignoring it for $check"
+    fi
+  fi
 
   # Grab the last line of output
   [[ -n "$out" ]] && out=$(tail -n1 <<< "$out")
@@ -2242,6 +2310,7 @@ main() {
 
   # Resolve SOFTWARE arguments to defined checks:
   #   normal: NAME, NAME_docker, NAME_latest, NAME_docker_latest (first one found)
+  #           (NAME_latest: NAME_latest, then NAME_docker_latest)
   #   -l    : NAME_latest, NAME_docker_latest
   #   -b    : first of NAME, NAME_docker plus first of NAME_latest, NAME_docker_latest
   # Lists, 'docker', and anything that is not found are passed through unchanged.
@@ -2285,7 +2354,10 @@ main() {
         fi
         ;;
       *)
-        if found=$(resolve_check "$arg_name" '' _docker _latest _docker_latest); then
+        # NAME_latest also tries NAME_docker_latest (e.g. frigate_latest -> frigate_docker_latest)
+        if [[ "$arg_name" == *_latest ]] && found=$(resolve_check "$arg_base" _latest _docker_latest); then
+          resolved_args+=("$arg_prefix$found")
+        elif found=$(resolve_check "$arg_name" '' _docker _latest _docker_latest); then
           resolved_args+=("$arg_prefix$found")
         else
           resolved_args+=("$arg")
@@ -2524,6 +2596,11 @@ main() {
             tmpstring=${sw_name%%!!*}
             sw_name=${sw_name#docker_user=*!!}
             sw_auto_flags+=(-u "${tmpstring#docker_user=}")   # The last one will be used
+            ;;
+          follow=*)
+            tmpstring=${sw_name%%!!*}
+            sw_name=${sw_name#follow=*!!}
+            sw_auto_flags+=(-F "${tmpstring#follow=}")   # The last one will be used
             ;;
           prepend=*)
             tmpstring=${sw_name%%!!*}
