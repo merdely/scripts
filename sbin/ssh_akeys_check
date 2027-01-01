@@ -55,7 +55,7 @@ neso_key="ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVAcPFXPdVB/XpYvJ
 neso_rsa_key="ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC9ksLX+T7vqiJN+HgF3PuzkAFIyjG2bZxTqRY9s+VkiExkz8Eyq7SPP0f6P1i3iShO+fxqrKevLyJ4dqCLpV+tmfShSBdT/exFgykfL8dHgOBLpQ/bVUa63jiWySbbPjZe663UjWGu0OZ2Jq4HprfQHDVAjrtW5I1ZEoeMXz8r+w3OVqZgCC0oDxeOoWJE8GPEdiMHyjb1EyWnENf7VkG6ZD12zKhT0ZZJrw9tG0Po3Q1Pe64UKcv/QP5UfouCcBqAKj4FquICNgWDNxed544CiuUDI7aFpIOsyNqe+pjM2bHDozfr+JBIbZtlx9BPhfzVWs6TyuQYipPTgZWV31E27WjlpJckv5B0CWDnlDW1R0hwXlVwV4vOrW5SPJKxlfg8csxQyRlOxJqTzSMo3PgQYMO5mDgRt37i9UzEIlKFjQisN3tbQDxIF9WgkEu8oxv3UFMf4o8Kl535n1e53XUzLhLPmzacZB7U8HccmJWjTS7VX5iFbzBGOPf9XQ5jREUOjSUlFpmkrAUO2EumwXE8mv50/tpKtdgEb6lhwoxA3t/NG+i7W4hIeRV+fRodLXVHZ07+3e684Hz3l9HbqliuUvhgr3aFekj8W4ljYaj302SLq2RcEUpj6CV6YDd32MmUeurmI92tn54QgdIe1p9lCTzLHyfnrff7L5P94elsyQ== root@neso"
 
 default_key=$(printf '%s\n%s\n' "$mike_key" "$mike_ecdsa_key" | sum)
-root_key=$(printf '%s\n%s\n%s\n' "$mike_key" "$root_earth_key" "$backup_earth_key" | sum)
+root_key=$(printf '%s\n%s\nrestrict,command="/srv/scripts/bin/rsync_ssh_client" %s\n' "$mike_key" "$root_earth_key" "$backup_earth_key" | sum)
 
 declare -A keys def_keys checked
 
